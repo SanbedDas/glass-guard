@@ -1,6 +1,6 @@
 # Glass Guard
 
-**Private remote access to your Mac from an iPad, iPhone or any browser, that always hands the Mac back locked.**
+**Private remote access to your Mac from any web browser (Windows, Linux, another Mac, iPad or iPhone) that always hands the Mac back locked.**
 
 Glass Guard is a small menu-bar app that sits next to [Glass](https://glassdesk.dev), the free, open-source remote desktop that
 streams a Mac to a web browser. Glass gets you into your Mac. Glass Guard makes sure nobody else sees or uses it while you're
@@ -23,15 +23,16 @@ A typical remote desktop leaves your Mac exposed while you're connected, and oft
 
 And because the viewing side is a web browser:
 
-- **Nothing expires.** No App Store app or developer profile to renew on the iPad: Safari is the viewer.
-- **Works from anything with a modern browser:** iPad, iPhone, a Windows or Linux PC at work.
+- **Any device, nothing to install but Tailscale.** Chrome, Edge or Firefox on Windows, Linux or another Mac; Safari on iPad,
+  iPhone or Mac. A PC at work, a laptop, a tablet: all the same.
+- **Nothing expires.** No viewer app to keep signed or renew: the browser is the viewer.
 - **Private by setup:** with the recommended Glass settings below, the Mac is reachable only over your own
   [Tailscale](https://tailscale.com) network: no open ports, no relay, nothing visible on your Wi-Fi or the internet.
 
 ## How it works
 
 ```
-iPad / browser ──Tailscale──▶ Glass (screen + input) ──▶ your Mac
+any browser ──Tailscale──▶ Glass (screen + input) ──▶ your Mac
                                    │
                          Glass Guard watches who is viewing (4 times a second)
                                    │
@@ -60,6 +61,7 @@ Glass Guard never unlocks the Mac, logs out or switches users. It sends nothing 
 - [Glass](https://glassdesk.dev) installed and set up on the Mac (`curl -fsSL glassdesk.dev | sh`), with Screen Recording and
   Accessibility allowed for it
 - [Tailscale](https://tailscale.com) on the Mac and on every device you connect from, signed in to the same account
+- On the device you connect from: only a recent browser (Chrome, Edge, Firefox, or Safari 26.4 or newer). No app to install
 - Xcode command line tools, to build: `xcode-select --install`
 
 ## Install
@@ -115,13 +117,21 @@ Turn on two-step login for your Tailscale account: with this setup, it is the wa
 
 ## Using it
 
-On the iPad or another device, with Tailscale on, open `https://<your-mac>.<your-tailnet>.ts.net:<port>/` in the browser
-(`glass status` shows the address).
+From any device signed in to your Tailscale, open `https://<your-mac>.<your-tailnet>.ts.net:<port>/` in the browser
+(`glass status` on the Mac shows the address). A device that isn't on your Tailscale can't reach the Mac at all.
 
-- **Fullscreen:** on iPad and iPhone, open the page in Safari, tap Share › **Add to Home Screen**, and start it from that icon. It
-  runs as its own fullscreen app without Safari's bars. In a desktop browser, Ctrl+Shift+F toggles fullscreen.
+| Connecting from | Setup | Tips |
+|---|---|---|
+| **Windows PC** | Install Tailscale for Windows, sign in, open the address in Chrome or Edge | Ctrl+Shift+F for fullscreen. The Mac's ⌘ isn't your Ctrl by default; the viewer's menu has keyboard remapping options |
+| **Linux PC** | Install Tailscale, sign in, open the address in Chrome, Chromium or Firefox | Ctrl+Shift+F for fullscreen |
+| **Another Mac** | Tailscale, then Safari, Chrome or Firefox | ⌘ works as ⌘ |
+| **iPad, iPhone** | Tailscale from the App Store, then Safari | For true fullscreen, tap Share › **Add to Home Screen** and start it from that icon; it runs without Safari's bars |
+
 - If the Mac is locked, type your password at the lock screen from the viewer.
 - When you leave, just close the page. The Mac locks before its screen comes back.
+- **On a shared computer** (a lab or office PC), sign out of Tailscale when you're done, or remove that PC from your Tailscale
+  devices. While it's signed in to your account, Glass treats it as yours, so anyone using it could open the address. They
+  would land on the Mac's lock screen and still need your password, but it's better not to leave that open.
 
 The menu-bar icon shows the state: a shield while watching, a crossed-out eye during a session, a lock while ending one. The menu
 has **End Session and Lock**, **Allow Remote Access Now** (ends the 2-minute pause early), **Open Activity Log** and **Open at Login**.
