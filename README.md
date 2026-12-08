@@ -168,3 +168,7 @@ Remove it from System Settings › General › Login Items and from Input Monito
 Glass is made by its own authors and is MIT-licensed: <https://github.com/Ntarasiuk/glass>. Glass Guard is an independent
 companion and is not affiliated with Glass. The watchdog and lock-screen handling come from Porthole, a private Mac remote
 desktop this project grew out of.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
