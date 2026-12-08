@@ -8,7 +8,11 @@ enum P {
     static let moveThreshold = 6.0  // pointer travel (device units) within inputWindow that counts as someone at the Mac
     static let inputWindow = 0.5
     static let armDelay = 0.5       // local input is ignored this long after a session starts
+    static let pause = 120.0        // after someone at the Mac ends a session, Glass is stopped this long so viewers can't reconnect
 }
+
+// seconds left of the pause (0 when there is none or it is over)
+func pauseLeft(_ until: Date?, _ now: Date) -> Double { max(0, (until ?? .distantPast).timeIntervalSince(now)) }
 
 enum Phase: String { case idle = "Watching Glass", active = "Session active", ending = "Ending session" }
 enum Act: Equatable { case begin, end(String) }

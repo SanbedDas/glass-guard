@@ -35,6 +35,11 @@ import Foundation
         l.reset(); check(l.feed(.key, 0) && l.feed(.button, 5) && l.feed(.scroll, 9), "keys, clicks and scrolls always are")
         check(!l.feed(.none, 10), "unrelated values are not")
 
+        // the pause after someone at the Mac ends a session
+        let t = Date()
+        check(pauseLeft(nil, t) == 0 && pauseLeft(t.addingTimeInterval(-5), t) == 0, "no pause, or one that is over")
+        check(pauseLeft(t.addingTimeInterval(P.pause), t) == 120 && pauseLeft(t.addingTimeInterval(30), t) == 30, "time left")
+
         print("\(runs - fails)/\(runs) passed"); exit(fails == 0 ? 0 : 1)
     }
 }

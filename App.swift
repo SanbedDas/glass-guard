@@ -1,6 +1,7 @@
 // Glass Guard: Porthole's session protection around an unmodified Glass (glassdesk.dev). While anyone views this Mac through Glass,
 // the Mac's own displays are black (gamma, owned by glassguard-helper; Glass's capture is not affected). Someone using this Mac's own
-// keyboard, mouse or trackpad ends every Glass session at once. Every session ends on the macOS lock screen, raised while the
+// keyboard, mouse or trackpad ends every Glass session at once and stops Glass for 2 minutes, so the viewer's automatic reconnect
+// cannot take the Mac back. Every session ends on the macOS lock screen, raised while the
 // display is still black, then the display comes back. It never unlocks, logs out or switches users.
 // GG_DRYRUN=1 (tests): watches and logs everything, but never blacks out, locks or ends sessions.
 import AppKit
@@ -30,6 +31,14 @@ func glass(_ args: [String], _ limit: Double = 2) -> Data? {
     let stop = DispatchWorkItem { if p.isRunning { p.terminate() } }; DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: stop)
     let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); stop.cancel()
     return p.terminationStatus == 0 ? d : nil
+}
+
+// Glass's background service, stopped and started for the pause
+let glassPlist = "\(NSHomeDirectory())/Library/LaunchAgents/dev.glassdesk.host.plist", glassSvc = "gui/\(getuid())/dev.glassdesk.host"
+func launchctl(_ a: [String]) -> Int32 {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = a
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    guard (try? p.run()) != nil else { return -1 }; p.waitUntilExit(); return p.terminationStatus
 }
 
 func isLocked() -> Bool { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool) == true }
@@ -73,9 +82,11 @@ func anyBlack() -> Bool {
         RunLoop.main.add(Timer(timeInterval: P.poll, repeats: true) { _ in MainActor.assumeIsolated { App.shared.poll() } }, forMode: .common)
         RunLoop.main.add(Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { App.shared.beat() } }, forMode: .common)
         log("Glass Guard started\(dry ? " (dry run: no blackout, lock or kick)" : ""); glass at \(glassBin); input monitoring \(inputOK ? "allowed" : "NOT allowed")")
+        // a pause that was running when this app stopped carries on (Glass stays off), or ends now if its time is up
+        if pausedUntil != nil { if pauseLeft(pausedUntil, Date()) > 0 { _ = launchctl(["bootout", glassSvc]); log("pause continues: Glass stays off for \(Int(pauseLeft(pausedUntil, Date()))) s") } else { resumeGlass("pause over") } }
     }
     func applicationWillTerminate(_ n: Notification) { shutdown() }
-    func shutdown() { if phase == .active { end("Glass Guard quitting", kick: true) }; send("Q") }
+    func shutdown() { if phase == .active { end("Glass Guard quitting", kick: true, pause: false) }; send("Q") }
 
     // asks Glass who is viewing, off the main thread, one question at a time
     func poll() {
@@ -89,7 +100,7 @@ func anyBlack() -> Bool {
         if let v, v != viewers { log("viewers: \(v)"); viewers = v; icon() }
         switch decide(phase, v, missed, false) {
         case .begin: begin()
-        case .end(let why): end(why, kick: false)
+        case .end(let why): end(why, kick: false, pause: false)
         case nil: if phase == .active && !dry { send("B") }
         }
     }
@@ -102,13 +113,14 @@ func anyBlack() -> Bool {
         icon()
     }
 
-    // remote access first (kick), then the lock screen while still black, then the display
-    func end(_ why: String, kick: Bool) {
+    // remote access first (kick, and with pause Glass stopped for P.pause), then the lock screen while still black, then the display
+    func end(_ why: String, kick: Bool, pause: Bool) {
         guard phase == .active else { return }
         phase = .ending; icon()
         let t0 = mono()
         send("H")
         if kick && !dry { _ = glass(["kick"], 2); log("all Glass sessions ended"); send("H") }
+        if pause && !dry { pauseGlass(); send("H") }
         let locked = dry ? isLocked() : lockNow()
         send("H")
         if !dry { send("R"); for _ in 0..<50 where anyBlack() { usleep(20_000) }; if anyBlack() { CGDisplayRestoreColorSyncSettings() } }
@@ -126,7 +138,7 @@ func anyBlack() -> Bool {
     func touched(_ k: HIDKind) {
         guard phase == .active, mono() >= armed, local.feed(k, mono()) else { return }
         log("local input: \(k)")
-        if !dry { end("someone used this Mac's keyboard, mouse or trackpad", kick: true) }
+        if !dry { end("someone used this Mac's keyboard, mouse or trackpad", kick: true, pause: true) }
     }
     var inputOK: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
     // opened again once Input Monitoring is allowed (checked every second), so no restart is needed
@@ -155,7 +167,14 @@ func anyBlack() -> Bool {
         guard helper?.isRunning == true, let fd = pipe?.fileHandleForWriting.fileDescriptor else { return false }
         let b = Array(s.utf8); return write(fd, b, b.count) == b.count
     }
+    // the pause: Glass's service is stopped (viewers' reconnects find nothing) and started again when the time is up
+    var pausedUntil: Date? { get { d.object(forKey: "pausedUntil") as? Date } set { d.set(newValue, forKey: "pausedUntil") } }
+    func pauseGlass() { pausedUntil = Date().addingTimeInterval(P.pause); let r = launchctl(["bootout", glassSvc]); log("Glass stopped for \(Int(P.pause)) s, so viewers can't reconnect (launchctl \(r))") }
+    func resumeGlass(_ why: String) { pausedUntil = nil; let r = launchctl(["bootstrap", "gui/\(getuid())", glassPlist]); log("Glass started again: \(why) (launchctl \(r))") }
+    @objc func resumeNow() { resumeGlass("allowed from the menu") }
+
     func beat() {
+        if pausedUntil != nil && pauseLeft(pausedUntil, Date()) == 0 { resumeGlass("2 minutes are up") }
         if helper?.isRunning != true { log("helper stopped; starting a new one"); spawnHelper() }
         if !hidOpen && inputOK { startHID(false) }
         send("H")
@@ -171,6 +190,8 @@ func anyBlack() -> Bool {
         let add = { (t: String, a: Selector?, on: Bool) in let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off; m.addItem(i) }
         add(phase == .active ? "Glass session: \(viewers) viewing, this screen black" : "Watching Glass: nobody viewing", nil, false)
         if dry { add("Dry run: no blackout, lock or kick", nil, false) }
+        let left = Int(pauseLeft(pausedUntil, Date()))
+        if left > 0 { add("Remote access paused: \(left / 60):\(String(format: "%02d", left % 60)) left", nil, false); add("Allow Remote Access Now", #selector(resumeNow), false) }
         add(hidOpen ? "Touching this Mac ends a session" : "Input Monitoring is off: allow Glass Guard...", hidOpen ? nil : #selector(openInput), false)
         m.addItem(.separator())
         add("End Session and Lock", phase == .active ? #selector(endNow) : nil, false)
@@ -179,7 +200,7 @@ func anyBlack() -> Bool {
         m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Glass Guard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"); q.target = NSApp; m.addItem(q)
     }
-    @objc func endNow() { end("ended from the menu", kick: true) }
+    @objc func endNow() { end("ended from the menu", kick: true, pause: true) }
     @objc func openLog() { NSWorkspace.shared.open(logURL) }
     @objc func openInput() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!) }
     @objc func toggleLogin() { let s = SMAppService.mainApp, on = s.status == .enabled; try? (on ? s.unregister() : s.register()); d.set(on, forKey: "loginOff") }
