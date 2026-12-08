@@ -1,7 +1,8 @@
 #!/bin/zsh
-# Glass Guard build. No flag: build, sign with your Apple Development identity, install ~/Applications/Glass Guard.app and open it.
+# Glass Guard build. No flag: build, sign (Apple Development identity if there is one, else locally), install
+# ~/Applications/Glass Guard.app and open it.
 #   --test  unit tests only     --no-open  install without starting it
-# Run outside the Claude sandbox (keychain signing). Logs to build-logs/.
+# Needs the Xcode command line tools (xcode-select --install). Logs to build-logs/.
 set -e
 DIR="${0:A:h}"; OS=14.0; mkdir -p "$DIR/build-logs"; LOG="$DIR/build-logs/$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee "$LOG") 2>&1
@@ -26,8 +27,10 @@ cat > "$APP/Contents/Info.plist" << PL
   <key>LSUIElement</key><true/>
 </dict></plist>
 PL
+# an Apple Development identity keeps macOS permissions across rebuilds; without one the app is signed locally ("-") and
+# Input Monitoring has to be allowed again after each rebuild
 ID="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/{print $2; exit}')"
-[[ -n "$ID" ]] || { echo "no Apple Development identity: open Xcode > Settings > Accounts once"; exit 1; }
+[[ -n "$ID" ]] || { ID="-"; echo "no Apple Development identity: signing locally"; }
 codesign --force -s "$ID" "$APP/Contents/MacOS/glassguard-helper"; codesign --force -s "$ID" "$APP"; echo "signed with $ID"
 INST="$HOME/Applications/Glass Guard.app"
 # stop the installed copy by exact PID (SIGTERM: it ends a live session and locks first)
